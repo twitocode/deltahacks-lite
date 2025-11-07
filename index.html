@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-R" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gemini Vision Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      /* ... (styles remain the same) ... */
+      body {
+        font-family: "Inter", sans-serif;
+        background-color: #f7f7f7;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+      }
+      .container {
+        max-width: 500px;
+        width: 95%;
+        box-shadow: 0 15px 30px rgba(0, 0, 0, 0.1);
+        border: 1px solid #e0e0e0;
+      }
+      #video-feed {
+        width: 100%;
+        height: auto;
+        border-radius: 0.5rem;
+        object-fit: cover;
+        background-color: #2c2c2c;
+      }
+      #loading-indicator {
+        display: none;
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(255, 255, 255, 0.9);
+        border-radius: 0.75rem;
+        z-index: 10;
+        justify-content: center;
+        align-items: center;
+        flex-direction: column;
+        color: #1f2937;
+        font-weight: 600;
+      }
+      .spinner {
+        border: 4px solid rgba(0, 0, 0, 0.1);
+        border-top: 4px solid #4f46e5;
+        border-radius: 50%;
+        width: 30px;
+        height: 30px;
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+      .listening-status {
+        animation: pulse 1.5s infinite;
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.5; }
+      }
+    </style>
+  </head>
+  <body class="p-4">
+    <div class="container bg-white p-6 rounded-xl space-y-4">
+      <h1 class="text-3xl font-bold text-center text-gray-800">
+        Vision Assistant
+      </h1>
+      <p class="text-center text-sm text-gray-500">
+        Use **Voice Command** to ask a specific question about your view.
+      </p>
+
+      <!-- Video Feed & Loading Overlay -->
+      <div class="relative rounded-lg overflow-hidden border border-gray-300">
+        <video id="video-feed" autoplay playsinline></video>
+        <canvas id="canvas-capture" style="display: none"></canvas>
+        <div id="loading-indicator">
+          <div class="spinner mb-3"></div>
+          Analyzing Image...
+        </div>
+      </div>
+
+      <!-- ... (HTML buttons and result box remain the same) ... -->
+            <!-- Action Buttons (Analyze and Stop Speaking) -->
+      <div class="grid grid-cols-2 gap-2">
+        <button
+          id="voice-btn"
+          class="bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-150 ease-in-out shadow-lg disabled:opacity-50 flex items-center justify-center"
+        >
+          <svg
+            class="w-6 h-6 mr-2"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M19 11a7 7 0 01-7 7v0a7 7 0 01-7-7v0a7 7 0 017-7v0a7 7 0 017 7v0zM12 18v3m4-3h-8"
+            ></path>
+          </svg>
+          Start Voice Command
+        </button>
+        <button
+          id="analyze-btn"
+          class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-150 ease-in-out shadow-lg disabled:opacity-50 flex items-center justify-center"
+        >
+          <svg
+            class="w-6 h-6 mr-2"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.218A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.218c.394.59.984.89 1.664.89H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
+            ></path>
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"
+            ></path>
+          </svg>
+          Generic Status
+        </button>
+      </div>
+
+      <!-- Stop Speaking Button -->
+      <button
+        id="stop-btn"
+        class="w-full bg-gray-400 hover:bg-gray-500 text-white font-semibold py-2 rounded-lg transition duration-150 ease-in-out shadow-lg disabled:opacity-50 flex items-center justify-center mt-2"
+        title="Stop Speaking"
+      >
+        <svg
+          class="w-5 h-5 mr-1"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M21 12a9 9 0 11-18 0 9 9 0 0118 0zM9 10a1 1 0 000 2h6a1 1 0 100-2H9z"
+          ></path>
+        </svg>
+        Stop Voice Output
+      </button>
+
+      <!-- Result Display -->
+      <div
+        id="result-box"
+        class="min-h-[6rem] p-4 bg-gray-50 border-l-4 border-indigo-500 rounded-lg shadow-inner text-gray-700 transition duration-300"
+      >
+        <h3 class="font-bold text-lg mb-1 text-gray-800">Action/Status:</h3>
+        <p id="result-text" class="italic">
+          Ready to analyze. Tap **Start Voice Command** to ask a question.
+        </p>
+      </div>
+
+      <!-- Error/Status Message Box -->
+      <div
+        id="status-box"
+        class="hidden p-3 text-sm bg-red-100 border-l-4 border-red-500 text-red-700 rounded-lg"
+      ></div>
+    </div>
+
+Save
+    <!-- Firebase SDK Imports -->
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+      import {
+        getAuth,
+        signInAnonymously,
+        signInWithCustomToken,
+      } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+      import { getFirestore } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+      // --- ⭐️ STEP 1: PASTE YOUR FIREBASE CONFIG HERE ---
+      // Get this from your Firebase Project Settings > General > Your apps
+      // Make sure you have ENABLED "Anonymous" sign-in in Firebase Authentication.
+     const firebaseConfig = {
+
+  apiKey: "AIzaSyAy2CdHY1aUkxImKRWzmC3ki0kqo3MQIPo",
+
+  authDomain: "deltahacks-lite.firebaseapp.com",
+
+  projectId: "deltahacks-lite",
+
+  storageBucket: "deltahacks-lite.firebasestorage.app",
+
+  messagingSenderId: "637699881603",
+
+  appId: "1:637699881603:web:3f0ed9755d4f68e44239b6",
+
+  measurementId: "G-7CW51L5L2V"
+
+};
+
+
+      
+      // Initialize Firebase
+      const app = initializeApp(firebaseConfig);
+      // const analytics = getAnalytics(app); // <-- ⛔️ REMOVED: This was causing the error
+      
+      const initialAuthToken =
+        typeof __initial_auth_token !== "undefined"
+          ? __initial_auth_token
+          : null; // This will be null locally, forcing anonymous sign-in
+
+      // API Setup
+      // --- ⭐️ STEP 2: PASTE YOUR GEMINI API KEY HERE ---
+      // Get this from Google AI Studio
+      const API_KEY = "AIzaSyCMi3wHBRJlG7lBBLwcQbotZPgsm2Jk_Fg"; 
+      // ----------------------------------------------------
+
+      // --- ⭐️ FIXED MODEL NAMES ---
+      const VISION_MODEL = "gemini-2.5-flash"; // CORRECTED: Use the standard, stable model
+      const TTS_MODEL = "gemini-2.5-flash-preview-tts";
+      const TTS_VOICE_NAME = "Kore"; 
+      const TTS_SAMPLE_RATE = 24000; 
+
+      const VISION_API_URL =
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+        VISION_MODEL +
+        ":generateContent?key=" +
+        API_KEY;
+      const TTS_API_URL =
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+        TTS_MODEL +
+        ":generateContent?key=" +
+        API_KEY;
+
+      // DOM elements
+      const video = document.getElementById("video-feed");
+      const canvas = document.getElementById("canvas-capture");
+      const analyzeBtn = document.getElementById("analyze-btn");
+      const voiceBtn = document.getElementById("voice-btn");
+      const stopBtn = document.getElementById("stop-btn");
+      const resultText = document.getElementById("result-text");
+      const loadingIndicator = document.getElementById("loading-indicator");
+      const statusBox = document.getElementById("status-box");
+
+      let isAuthReady = false;
+      let audioContext = null;
+      let audioSource = null;
+      let recognition = null;
+
+      // --- Utility Functions ---
+
+      /**
+       * Utility to display status/error messages
+       */
+      function showStatus(message, isError = false) {
+        console.log(isError ? "ERROR:" : "STATUS:", message); // Also log to console for easier debugging
+        statusBox.textContent = message;
+        statusBox.className =
+          (isError
+            ? "bg-red-100 border-red-500 text-red-700"
+            : "bg-green-100 border-green-500 text-green-700") +
+          " p-3 text-sm border-l-4 rounded-lg";
+        statusBox.style.display = "block";
+        if (!isError) {
+          setTimeout(() => (statusBox.style.display = "none"), 5000);
+        }
+      }
+
+      /**
+       * Converts a base64 string to an ArrayBuffer.
+       */
+      function base64ToArrayBuffer(base64) {
+        const binaryString = window.atob(base64);
+        const len = binaryString.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binaryString.charCodeAt(i);
+        }
+        return bytes.buffer;
+      }
+
+      /**
+       * Stops any currently speaking utterance.
+       */
+      function stopSpeaking() {
+        if (audioSource) {
+          audioSource.stop();
+          audioSource = null;
+        }
+      }
+
+      /**
+       * Converts text to speech using Gemini TTS API and plays it via AudioContext.
+       */
+      async function speakDescription(text) {
+        stopSpeaking();
+
+        if (!audioContext) {
+          try {
+            audioContext = new (window.AudioContext ||
+              window.webkitAudioContext)();
+          } catch (e) {
+            showStatus("AudioContext could not be created. Audio playback is disabled.", true);
+            console.error("AudioContext error:", e);
+            return;
+          }
+        }
+
+        try {
+          const promptText = text;
+
+          const payload = {
+            contents: [
+              {
+                parts: [{ text: promptText }],
+              },
+            ],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: TTS_VOICE_NAME },
+                },
+              },
+            },
+            model: TTS_MODEL,
+          };
+
+          const response = await fetchWithRetry(TTS_API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+
+          const result = await response.json();
+          const part = result?.candidates?.[0]?.content?.parts?.[0];
+          const audioData = part?.inlineData?.data;
+
+          if (audioData) {
+            const pcmDataBuffer = base64ToArrayBuffer(audioData);
+            const pcm16 = new Int16Array(pcmDataBuffer);
+
+            const numSamples = pcm16.length;
+            const float32Array = new Float32Array(numSamples);
+
+            for (let i = 0; i < numSamples; i++) {
+              float32Array[i] = pcm16[i] / 32768;
+            }
+
+            const buffer = audioContext.createBuffer(
+              1, // mono
+              numSamples,
+              TTS_SAMPLE_RATE
+            );
+
+            buffer.copyToChannel(float32Array, 0);
+
+            audioSource = audioContext.createBufferSource();
+            audioSource.buffer = buffer;
+            audioSource.connect(audioContext.destination);
+
+            audioSource.start();
+
+            audioSource.onended = () => {
+              audioSource = null;
+            };
+          } else {
+            console.error(
+              "TTS API Error: Missing audio data in response.",
+              result
+            );
+            if (result.error) {
+                showStatus(`TTS API Error: ${result.error.message}`, true);
+            }
+          }
+        } catch (error) {
+          console.error("TTS generation failed:", error);
+          showStatus(`TTS Error: ${error.message}`, true);
+        }
+      }
+
+      /**
+       * Exponential backoff retry mechanism for API calls.
+       */
+      async function fetchWithRetry(url, options, maxRetries = 5) {
+        for (let i = 0; i < maxRetries; i++) {
+          try {
+            const response = await fetch(url, options);
+            if (response.status === 429 && i < maxRetries - 1) {
+              const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+              console.warn(`API throttling (429). Retrying in ${delay.toFixed(0)}ms...`);
+              await new Promise((resolve) => setTimeout(resolve, delay));
+              continue;
+            }
+            if (!response.ok) {
+              let errorBody = "No error details from API.";
+              try {
+                  const errJson = await response.json();
+                  errorBody = errJson?.error?.message || JSON.stringify(errJson);
+              } catch (e) { /* Ignore if response is not JSON */ }
+              throw new Error(`HTTP error! status: ${response.status}. Details: ${errorBody}`);
+            }
+            return response;
+          } catch (error) {
+            console.error(`Fetch attempt ${i + 1}/${maxRetries} failed:`, error.message);
+            if (i === maxRetries - 1) throw error;
+            const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+          }
+        }
+      }
+
+      // --- Firebase and Camera Initialization ---
+
+      async function initializeAppAndAuth() {
+        if (!firebaseConfig || !firebaseConfig.apiKey.startsWith("AIza")) {
+          showStatus("Firebase configuration missing or invalid. Please paste your config in `vision_assistant_local.html`.", true);
+          return;
+        }
+        try {
+          // const app = initializeApp(firebaseConfig); // Already initialized above
+          const auth = getAuth(app);
+          getFirestore(app);
+          if (initialAuthToken) {
+            await signInWithCustomToken(auth, initialAuthToken);
+          } else {
+            await signInAnonymously(auth);
+          }
+          isAuthReady = true;
+          showStatus(
+            "Authentication successful. Initializing camera...",
+            false
+          );
+        } catch (error) {
+          console.error("Firebase Auth Error:", error);
+          showStatus("Authentication failed: " + error.message, true);
+          if (error.code === 'auth/invalid-api-key') {
+              showStatus("Authentication failed: Invalid Firebase API Key. Make sure your config is correct.", true);
+          }
+        }
+      }
+
+      async function initializeCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showStatus("Camera API (getUserMedia) not supported in this browser.", true);
+            analyzeBtn.disabled = true;
+            voiceBtn.disabled = true;
+            return;
+        }
+        
+        try {
+          // Try for environment (back) camera first
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "environment" },
+            audio: false,
+          });
+          video.srcObject = stream;
+          video.style.transform = 'scaleX(1)'; // Ensure no mirror for back camera
+        } catch (err) {
+            console.warn("Environment camera failed, trying user (front) camera.", err);
+            try {
+                // Fallback to user (front) camera
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: "user" }, 
+                    audio: false 
+                });
+                video.srcObject = stream;
+                video.style.transform = 'scaleX(-1)'; // Mirror front camera
+            } catch (finalErr) {
+                console.error("Error accessing any camera:", finalErr);
+                resultText.textContent =
+                    "Error: Camera access failed. Check browser and system permissions.";
+                showStatus(
+                    "⚠️ Camera permission was denied. Please check if you denied the prompt or if your browser/system is blocking camera access.",
+                    true
+                );
+                analyzeBtn.disabled = true;
+                voiceBtn.disabled = true;
+                return;
+            }
+        }
+
+          video.play();
+
+          await new Promise((resolve) => {
+            video.onloadedmetadata = () => {
+              canvas.width = video.videoWidth;
+              canvas.height = video.videoHeight;
+              
+              // Make video height responsive
+              const containerWidth = video.parentElement.offsetWidth;
+              if (containerWidth > 0) {
+                  video.style.height = `${(canvas.height / canvas.width) * containerWidth}px`;
+              } else {
+                    video.style.height = '375px'; // Fallback
+              }
+              resolve();
+            };
+          });
+          resultText.textContent =
+            "Camera feed is active. Tap a button to begin assistance.";
+          analyzeBtn.disabled = false;
+          voiceBtn.disabled = false;
+      }
+
+      function captureFrame() {
+        const context = canvas.getContext("2d");
+
+        // Flip the image horizontally if the video feed is mirrored (front camera)
+        if (video.style.transform === 'scaleX(-1)') {
+            context.save();
+            context.scale(-1, 1);
+            context.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+            context.restore();
+        } else {
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        }
+        
+        const imageData = canvas.toDataURL("image/jpeg", 0.8);
+        return imageData.split(",")[1];
+      }
+
+      // --- Speech Recognition Functions ---
+
+      /**
+       * Initializes the Speech Recognition API.
+       */
+      function initializeSpeechRecognition() {
+        const SpeechRecognition =
+          window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+          showStatus("Speech Recognition not supported in this browser.", true);
+          voiceBtn.disabled = true;
+          return null;
+        }
+
+        recognition = new SpeechRecognition();
+        recognition.continuous = false;
+        recognition.lang = "en-US";
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+
+        recognition.onstart = () => {
+          voiceBtn.innerHTML = `<svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7v0a7 7 0 01-7-7v0a7 7 0 017-7v0a7 7 0 017 7v0zM12 18v3m4-3h-8"></path></svg> Listening...`;
+          voiceBtn.classList.add("listening-status");
+          voiceBtn.classList.remove("bg-green-600");
+          voiceBtn.classList.add("bg-red-500");
+          analyzeBtn.disabled = true;
+        };
+
+        recognition.onend = () => {
+          voiceBtn.innerHTML = `<svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7v0a7 7 0 01-7-7v0a7 7 0 017-7v0a7 7 0 017 7v0zM12 18v3m4-3h-8"></path></svg> Start Voice Command`;
+          voiceBtn.classList.remove("listening-status");
+          voiceBtn.classList.remove("bg-red-500");
+          voiceBtn.classList.add("bg-green-600");
+          analyzeBtn.disabled = false;
+        };
+
+        recognition.onresult = (event) => {
+          const transcript = event.results[0][0].transcript;
+          resultText.textContent = `You asked: "${transcript}". Now analyzing image...`;
+          // Trigger image analysis with the transcribed text
+          runAnalysis(transcript);
+        };
+
+        recognition.onerror = (event) => {
+          console.error("Speech recognition error:", event.error);
+          resultText.textContent =
+            "Error during voice input. Please try again.";
+            if (event.error === 'not-allowed') {
+                showStatus("⚠️ Microphone permission was denied. Please check browser permissions.", true);
+            } else {
+                showStatus(`Voice Error: ${event.error}`, true);
+            }
+        };
+      }
+
+      /**
+       * Starts the voice recognition process.
+       */
+      function startVoiceRecognition() {
+        if (!recognition) {
+          showStatus(
+            "Speech recognition is not initialized or supported.",
+            true
+          );
+          return;
+        }
+        stopSpeaking();
+        
+        // Check for audio context and resume it if needed (browsers block audio until user interaction)
+        if (audioContext && audioContext.state === 'suspended') {
+            audioContext.resume();
+        }
+
+        try {
+          recognition.start();
+        } catch (e) {
+          // Ignore DOMException errors if recognition is already starting/active
+          if (e.name !== "InvalidStateError") {
+            console.error("Error starting recognition:", e);
+            showStatus(`Error starting voice input: ${e.message}`, true);
+          }
+        }
+      }
+
+      // --- Core Analysis Logic ---
+
+      /**
+       * Captures a frame, calls the Gemini API to analyze it, and speaks the description.
+       * @param {string|null} voicePrompt The user's specific question, or null for generic status.
+       */
+      async function runAnalysis(voicePrompt = null) {
+        if (!isAuthReady) {
+            showStatus("Authentication not ready. Cannot run analysis.", true);
+            return;
+        }
+        if (analyzeBtn.disabled && !voicePrompt) {
+            console.warn("Analysis already in progress.");
+            return;
+        }
+
+        stopSpeaking();
+        analyzeBtn.disabled = true;
+        voiceBtn.disabled = true;
+        stopBtn.disabled = true;
+        loadingIndicator.style.display = "flex";
+
+        let userQuery;
+        let systemPrompt;
+
+        if (voicePrompt) {
+          // UPDATED QUERY: Prioritize obstacle identification for navigation
+          userQuery = `Based on this image, first identify any immediate obstacles directly blocking the user's path, and then answer the user's specific question: "${voicePrompt}". Including distance in feet, always prioritize blocking obstacles first . then answer the user's question using precise spatial data Provide very very very concise and actionable directional guidance (e.g., 'Move two steps left to bypass the cart and continue'). OUTPUT IN A FORMAT THAT PERSON WOULD SPEAK AND MAKE IT FEEL LIKE YOU ARE TALKING TO THE PERSON USING THIS APP `;
+          resultText.textContent = `Processing question: ${voicePrompt}...`;
+
+          // UPDATED SYSTEM PROMPT: Reinforce obstacle-avoidance priority
+          systemPrompt =
+            "You are a vital visual guide for a blind user. When responding, always prioritize identifying immediate, blocking obstacles. Provide concise, actionable instructions for navigation or directly answer the user's question. Be brief and supportive. Dont include things like (go around the blue object). Just say that there is an object right infront of you";
+        } else {
+          // GENERIC STATUS (remains highly concise)
+          userQuery =
+            `Provide a single, ultra-concise, actionable status update about the immediate environment or scene. If there is an obvious object like a laptop or stop sign, say what it is that should be your focus. OUTPUT IN A FORMAT THAT PERSON WOULD SPEAK AND MAKE IT FEEL LIKE YOU ARE TALKING TO THE PERSON USING THIS APP`;
+          resultText.textContent = "Processing image for generic status...";
+
+          // GENERIC STATUS SYSTEM PROMPT (remains highly concise)
+          systemPrompt =
+            "You are an essential, real-time navigation assistant for a person who is blind. Analyze the immediate scene and provide a single, ultra-concise, action-oriented instruction or status update.  Example response: 'Doorway straight ahead,' or 'Stop, curb is now two steps down.' Keep the response under 10 words.";
+        }
+
+        try {
+          const base64ImageData = captureFrame();
+
+          const payload = {
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  { text: userQuery },
+                  {
+                    inlineData: {
+                      mimeType: "image/jpeg",
+                      data: base64ImageData,
+                    },
+                  },
+                ],
+              },
+            ],
+            systemInstruction: {
+              parts: [{ text: systemPrompt }],
+            },
+          };
+
+          const response = await fetchWithRetry(VISION_API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+
+          const result = await response.json();
+          const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+          if (text) {
+            const cleanText = text.trim();
+            resultText.textContent = cleanText;
+            speakDescription(cleanText);
+          } else {
+            let errorMsg = "Analysis failed: Could not get a response from the model.";
+            if (result.error) {
+                errorMsg = `Analysis failed: ${result.error.message}`;
+            } else if (result?.candidates?.[0]?.finishReason) {
+                  errorMsg = `Analysis stopped: ${result.candidates[0].finishReason}`;
+            }
+            resultText.textContent = errorMsg;
+            showStatus(errorMsg, true);
+            console.error("Gemini Response Error:", result);
+            speakDescription("Analysis failed.");
+          }
+        } catch (error) {
+          console.error("API Call Error:", error);
+          resultText.textContent =
+            "Analysis failed. Please check your connection or try again.";
+          showStatus("Network or API Error: " + error.message, true);
+          speakDescription(
+            "Analysis failed. Please check your connection or try again."
+          );
+        } finally {
+          loadingIndicator.style.display = "none";
+          analyzeBtn.disabled = false;
+          voiceBtn.disabled = false;
+          stopBtn.disabled = false;
+        }
+      }
+
+      // --- Initialization and Event Listeners ---
+      window.onload = async () => {
+        analyzeBtn.disabled = true;
+        voiceBtn.disabled = true;
+        stopBtn.disabled = true; // Disable stop button until it's relevant
+        initializeSpeechRecognition();
+
+        await initializeAppAndAuth();
+        if (isAuthReady) {
+            await initializeCamera();
+        } else {
+            showStatus("Authentication failed. Camera will not be initialized.", true);
+        }
+
+        // Event listeners
+        analyzeBtn.addEventListener("click", () => runAnalysis(null)); // Generic status
+        voiceBtn.addEventListener("click", startVoiceRecognition); // Start listening
+        stopBtn.addEventListener("click", stopSpeaking);
+      };
+    </script>
+  </body>
+</html>
